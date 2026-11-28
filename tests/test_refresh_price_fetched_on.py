@@ -14,6 +14,7 @@ No network: audit rows and page bodies are constructed here.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
@@ -258,4 +259,31 @@ def test_main_dry_run_writes_nothing_and_emits_outputs(tmp_path, monkeypatch, fi
         assert main(["--body-file", str(tmp_path / "body.md")]) == 0
     assert copy_path.read_bytes() == before and PRICES_PATH.read_bytes() == real_before
     assert "changed=true" in out.read_text() and "refreshed=3" in out.read_text()
+    assert "errors=0" in out.read_text() and "clean=true" in out.read_text()
     assert "## NOT updated (needs a human)" in (tmp_path / "body.md").read_text(encoding="utf-8")
+
+
+def test_main_reports_clean_false_when_a_row_is_held_back(tmp_path, monkeypatch, fixture_table):
+    # the workflow sets auto-merge only on clean=true: a MISMATCH (or UNVERIFIED, or a fetch error)
+    # leaves the refresh PR for a human
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    _, rows = fixture_table
+    rows = [replace(rows[0], status="MISMATCH", detail=["input: ours 1 vs vendor 2"]), *rows[1:]]
+    with patch("scripts.refresh_price_fetched_on.collect", return_value=(rows, [], {})):
+        assert main(["--body-file", str(tmp_path / "body.md")]) == 0
+    text = out.read_text()
+    assert "held=1" in text and "clean=false" in text
+
+
+def test_main_reports_clean_false_after_a_persistent_fetch_error(
+    tmp_path, monkeypatch, fixture_table
+):
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    _, rows = fixture_table
+    failing = (rows, ["https://x: timed out after 20s"], {})
+    with patch("scripts.refresh_price_fetched_on.collect", return_value=failing):
+        assert main(["--body-file", str(tmp_path / "body.md")]) == 0
+    text = out.read_text()
+    assert "errors=1" in text and "clean=false" in text

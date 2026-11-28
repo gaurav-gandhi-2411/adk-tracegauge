@@ -32,7 +32,9 @@ give exactly the old table with only the intended fields changed, or the script 
 Usage:
     python scripts/refresh_price_fetched_on.py                  # dry run: report only
     python scripts/refresh_price_fetched_on.py --write --body-file pr_body.md
-In GitHub Actions it also writes ``changed``/``refreshed``/``held`` to ``$GITHUB_OUTPUT``.
+In GitHub Actions it also writes ``changed``/``refreshed``/``held``/``errors``/``clean`` to
+``$GITHUB_OUTPUT``. ``clean=true`` means the whole audit was clean (no MISMATCH, no UNVERIFIED, no
+fetch error); the workflow sets auto-merge on the PR only then.
 Exit 0 whether or not anything was refreshed; exit 2 on an internal inconsistency (no write).
 """
 
@@ -309,7 +311,10 @@ def render_body(plan: Plan, prices: dict[str, object]) -> str:
         "## Risk & rollback",
         "",
         "Only dates (and page hashes) change; pricing is unaffected. Revert = revert this commit. "
-        "CI does not start on a PR opened by the Actions bot: close and reopen it as the owner.",
+        "Opened with the `REFRESH_PR_TOKEN` secret and a clean audit, this PR is set to auto-merge "
+        "(squash) and merges only when every required check passes. Opened by the Actions bot "
+        "(no token), or with anything held back above, CI or the merge needs the owner: close and "
+        "reopen it to start CI.",
         "",
     ]
     return "\n".join(lines)
@@ -364,6 +369,9 @@ def main(argv: list[str] | None = None) -> int:
         with Path(out).open("a", encoding="utf-8") as fh:
             fh.write(f"changed={'true' if plan.changed else 'false'}\n")
             fh.write(f"refreshed={len(plan.refreshed)}\nheld={len(plan.held)}\n")
+            fh.write(f"errors={len(plan.errors)}\n")
+            clean = not plan.held and not plan.errors
+            fh.write(f"clean={'true' if clean else 'false'}\n")
     return 0
 
 

@@ -106,9 +106,18 @@ jobs:
   # never merges: the PR goes through merge_gate.py. Independent of the job above, so a red audit
   # still refreshes the entries that did verify.
   #
-  # Same owner step as tested-range-bump.yml: CI does not start on a PR opened by the Actions bot,
-  # so close and reopen it as a maintainer (or `gh pr update-branch` it). One PR per day (branch
-  # chore/price-fetched-on-<date>); opening one closes every older open refresh PR as superseded.
+  # Token (added 2026-11-28, maintenance mode): events caused by GITHUB_TOKEN start no workflow, so
+  # a PR opened with it gets no CI and needs the owner to close and reopen it, every week. When the
+  # repository secret REFRESH_PR_TOKEN (a fine-grained PAT: this repo only, Contents and Pull
+  # requests read/write) is set, the branch is pushed and the PR opened with it instead, so CI runs
+  # as on any PR. Without the secret the job behaves exactly as before (GITHUB_TOKEN, owner step).
+  # Auto-merge: only with the token AND a clean audit (the script's clean=true: no MISMATCH, no
+  # UNVERIFIED, no fetch error), the PR is set to auto-merge (squash). Branch protection is
+  # unchanged: GitHub merges it only once every required check passes on an up-to-date branch. A
+  # PR with anything held back is left for a human. Needs "Allow auto-merge" in the repo settings;
+  # without it `gh pr merge --auto` fails and this job goes red, which weekly_check reports.
+  # One PR per day (branch chore/price-fetched-on-<date>); opening one closes every older open
+  # refresh PR as superseded.
   # Dispatching ci.yml on the branch from here was tried and does NOT replace the owner step
   # (2026-11-28, throwaway PR #171): the dispatch run's 16 checks all passed on the PR's head SHA,
   # but GitHub does not attach workflow_dispatch check suites to the PR, so branch protection
@@ -120,7 +129,9 @@ jobs:
       contents: write # push the refresh branch; delete a superseded refresh PR's branch
       pull-requests: write # open the PR; close superseded refresh PRs
     env:
-      GH_TOKEN: ${{ github.token }}
+      # the PAT when configured, else the job token (the previous behaviour)
+      GH_TOKEN: ${{ secrets.REFRESH_PR_TOKEN || github.token }}
+      HAS_REFRESH_TOKEN: ${{ secrets.REFRESH_PR_TOKEN != '' }}
       REPO: ${{ github.repository }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
     steps:
@@ -129,6 +140,7 @@ jobs:
           ref: main
           # kept (the default): the "Open the PR" step pushes the branch with this token
           persist-credentials: true
+          token: ${{ secrets.REFRESH_PR_TOKEN || github.token }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -157,6 +169,7 @@ jobs:
         if: steps.refresh.outputs.changed == 'true' && env.DRY_RUN != 'true'
         env:
           REFRESHED: ${{ steps.refresh.outputs.refreshed }}
+          CLEAN: ${{ steps.refresh.outputs.clean }}
         run: |
           set -euo pipefail
           branch="chore/price-fetched-on-$(date -u +%Y-%m-%d)"
@@ -173,12 +186,25 @@ jobs:
           url=$(gh pr create --repo "$REPO" --base main --head "$branch" --title "$title" \
             --body-file "$RUNNER_TEMP/pr_body.md")
           echo "opened $url"
+          if [ "$HAS_REFRESH_TOKEN" = "true" ] && [ "$CLEAN" = "true" ]; then
+            # merges only when every required check passes; branch protection still applies
+            if ! gh pr merge "$url" --repo "$REPO" --auto --squash; then
+              echo "::error::could not enable auto-merge on $url (is \"Allow auto-merge\" on in the repo settings?)"
+              exit 1
+            fi
+            echo "auto-merge (squash) enabled on $url"
+          else
+            echo "auto-merge NOT enabled (token configured: $HAS_REFRESH_TOKEN; clean audit: $CLEAN): left for a human"
+          fi
           # An older refresh PR is superseded: this one re-verified every entry from today's main. Left
           # open, they piled up unmerged (#162/#164/#165, 2026-11-09..11-23). Only bot-opened PRs on
-          # a chore/price-fetched-on-* branch are touched.
+          # a chore/price-fetched-on-* branch are touched, and, with the token, PRs that token's own
+          # user opened on such a branch.
+          opener="app/github-actions"
+          if [ "$HAS_REFRESH_TOKEN" = "true" ]; then opener=$(gh api user --jq .login); fi
           older=$(gh pr list --repo "$REPO" --state open --limit 100 \
             --json number,headRefName,author \
-            --jq ".[] | select(.author.login == \"app/github-actions\" and (.headRefName | startswith(\"chore/price-fetched-on-\")) and .headRefName != \"$branch\") | .number")
+            --jq ".[] | select((.author.login == \"app/github-actions\" or .author.login == \"$opener\") and (.headRefName | startswith(\"chore/price-fetched-on-\")) and .headRefName != \"$branch\") | .number")
           for n in $older; do
             gh pr close "$n" --repo "$REPO" --delete-branch --comment "Superseded by $url, which re-verified every entry from a newer main."
             echo "closed #$n (superseded)"
