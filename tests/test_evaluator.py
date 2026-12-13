@@ -319,10 +319,12 @@ def test_stale_price_table_entry_warns_in_rationale_and_via_python_warnings(monk
     import adk_tracegauge._pricing as pricing
 
     # Force every entry to read as stale without needing to fabricate a
-    # multi-year-old bundled table. -1 forces staleness even for an entry
-    # fetched today (age 0 days > -1) -- 0 would not, since "0 days old" is
-    # not ">  0 days old".
-    monkeypatch.setattr(pricing, "STALE_THRESHOLD_DAYS", -1)
+    # multi-year-old bundled table. A negative threshold forces staleness even
+    # for an entry fetched today (age 0 days > -1) -- 0 would not, since "0 days
+    # old" is not "> 0 days old". It is -3650, not -1, because the pricing day is
+    # pinned (2026-11-30) and the bundled entries can be fetched after it (the
+    # 2026-12-13 re-verify): their age is then negative, and -1 no longer catches it.
+    monkeypatch.setattr(pricing, "STALE_THRESHOLD_DAYS", -3650)
 
     store = UsageStore()
     store.record(
