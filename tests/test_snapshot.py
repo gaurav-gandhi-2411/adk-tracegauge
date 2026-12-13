@@ -35,6 +35,7 @@ def _call(
     )
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_build_snapshot_prices_a_single_invocation():
     store = UsageStore()
     store.record("inv-1", _call(prompt=1000, output=200))
