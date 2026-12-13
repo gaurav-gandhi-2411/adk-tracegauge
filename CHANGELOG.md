@@ -9,6 +9,31 @@ see `CONTRIBUTING.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **gpt-5.6-sol is priced at $5.00 input / $30.00 output / $0.50 cached per Mtok again, up from $4.00 / $20.00 /
+  $0.40.**
+  - OpenAI's pricing page went back to its 2026-08-14 rate between the green weekly audit of 2026-11-30 and the red
+    one of 2026-12-07; it was read raw on 2026-12-13.
+  - 0.11.0 and earlier under-price this model by 20% on input and cached input and 33% on output.
+- **gpt-4o, gpt-4o-mini, gpt-4.1 and gpt-4.1-mini retire on 2027-01-14**, the date on OpenAI's deprecations page
+  (replacement gpt-6-luna). From that day the report says they are priced at their last published rate. Their rates
+  are unchanged.
+- **gemini-2.5-pro's >200k-token tier is retired from 2026-12-01**, the day gemini-2.5-pro began routing to
+  gemini-3.8-flash.
+  - From then on a call is priced at gemini-3.8-flash's rates and never reaches the tier.
+  - Google's pricing page no longer lists gemini-2.5-pro, so the tier could not be re-verified. Left as it was, it
+    would have aged past the release gate's 30 days on 2026-12-29.
+
+### Changed
+
+- Every vendor-verified price entry re-verified against the raw vendor pages on 2026-12-13 (`fetched_on`).
+- Tests that assert what a bundled entry costs now pin the pricing day (`pricing_day_2026_11_30` in
+  `tests/conftest.py`).
+  - Since 2026-12-01 they had followed the real clock into the gemini-2.5 routing: 33 failures, and the daily canary
+    red from 2026-12-02.
+  - 11 more would have broken on 2027-01-01, when the gemini-3.6/3.8-flash promotions end.
+
 ## [0.11.0] — 2026-11-28
 
 ### Breaking
