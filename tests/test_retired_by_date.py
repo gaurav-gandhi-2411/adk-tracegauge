@@ -78,6 +78,44 @@ def test_gpt_5_and_o3_retire_on_their_2026_12_11_shutdown():
         assert is_retired(entry, shutdown) is True
 
 
+def test_gpt_4o_and_4_1_families_retire_on_their_2027_01_14_shutdown():
+    """OpenAI's raw deprecations page (read 2026-12-13T20:15Z) lists gpt-4o, gpt-4o-mini, gpt-4.1 and
+    gpt-4.1-mini for removal on Jan 14, 2027 (replacement gpt-6-luna); the live audit reported
+    `shutdown_on: ours None vs vendor 2027-01-14` for all four."""
+    shutdown = date(2027, 1, 14)
+    models = load_gemini_prices()["models"]
+    for key in ("gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini"):
+        entry = models[key]
+        assert "retired" not in entry, key
+        assert entry["retired_on"] == entry["deprecation"]["shutdown_on"] == "2027-01-14", key
+        assert entry["deprecation"]["replacement"] == "gpt-6-luna", key
+        assert date.fromisoformat(entry["vendor_page_last_listed"]) <= shutdown
+        assert is_retired(entry, date(2027, 1, 13)) is False
+        assert is_retired(entry, shutdown) is True
+
+
+def test_gemini_2_5_pro_long_context_tier_retires_the_day_its_parent_routes(monkeypatch):
+    """From 2026-12-01 gemini-2.5-pro routes to gemini-3.8-flash, so a call never reaches the >200k tier,
+    and Google's pricing page no longer lists gemini-2.5-pro. Without retired_on the tier could never be
+    re-verified, and its fetched_on would age past the release gate's 30 days (2026-12-29) and refuse
+    every release from then on."""
+    models = load_gemini_prices()["models"]
+    tier = models["gemini-2.5-pro-long-context"]
+    assert tier["retired_on"] == models["gemini-2.5-pro"]["routed_from"] == "2026-12-01"
+    assert is_retired(tier, date(2026, 11, 30)) is False
+    assert is_retired(tier, date(2026, 12, 1)) is True
+    # exempt from the freshness gate once retired, however old its fetched_on gets
+    assert _check_staleness({"gemini-2.5-pro-long-context": tier}, date(2027, 6, 1), 30) == []
+    # the tier still prices a >200k prompt on the last day before routing ...
+    monkeypatch.setattr(_pricing, "_today", lambda: date(2026, 11, 30))
+    before = _pricing.resolve_model_for_call("gemini-2.5-pro", 200_001)
+    assert before is not None and before.model_key == "gemini-2.5-pro-long-context"
+    # ... and from the routing day the same call is gemini-3.8-flash's, with no long-context tier
+    monkeypatch.setattr(_pricing, "_today", lambda: date(2026, 12, 1))
+    after = _pricing.resolve_model_for_call("gemini-2.5-pro", 200_001)
+    assert after is not None and after.model_key == "gemini-3.8-flash"
+
+
 def test_gemini_2_5_pro_and_flash_are_routed_from_their_2026_12_01_shutdown_not_retired():
     """Google's deprecations page lists both for 2026-12-01, after which their API requests route to
     the replacement and are billed at ITS rate. retired_on would price them at their own last rate, so

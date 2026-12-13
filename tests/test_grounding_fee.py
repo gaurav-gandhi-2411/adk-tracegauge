@@ -87,6 +87,7 @@ def _no_free_allowance(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_gemini_api_google_search_prompt_is_priced_once_per_prompt_not_per_query(mocker):
     # PRE-REGISTERED (suite G1): tokens 1,000 x $0.30/M + 200 x $2.50/M = $0.000800, plus ONE
     # $0.035 fee however many queries ran (3 here) = $0.035800.
@@ -115,6 +116,7 @@ async def test_gemini_api_google_search_prompt_is_priced_once_per_prompt_not_per
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_tool_use_tokens_are_priced_at_the_input_rate_on_the_priced_path_only(mocker):
     # 1,000 + 120 tool-use = 1,120 x $0.30/M = 0.000336; 200 x $2.50/M = 0.0005; + 0.035.
     store = UsageStore()
@@ -129,6 +131,7 @@ async def test_tool_use_tokens_are_priced_at_the_input_rate_on_the_priced_path_o
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_a_streamed_grounded_call_is_one_fee_not_zero_and_not_two(mocker):
     store = UsageStore()
     await _capture(
@@ -146,6 +149,7 @@ async def test_a_streamed_grounded_call_is_one_fee_not_zero_and_not_two(mocker):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_two_grounded_calls_are_two_fees(mocker):
     store = UsageStore()
     await _capture(
@@ -158,6 +162,7 @@ async def test_two_grounded_calls_are_two_fees(mocker):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_the_fee_is_attributed_to_the_grounded_calls_agent_and_agents_sum_to_the_total(
     mocker,
 ):
@@ -215,6 +220,7 @@ async def test_unverified_backends_and_models_keep_the_grounding_flag(mocker, ca
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_a_maps_source_is_flagged_while_the_search_fee_in_the_same_call_is_priced(mocker):
     maps = genai_types.GroundingMetadata(
         web_search_queries=["q"], google_maps_widget_context_token="tok"
@@ -247,6 +253,7 @@ async def test_tool_use_tokens_stay_flagged_when_the_grounding_fee_is_not_priced
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_free_allowance_env_var_prices_the_fee_at_zero_and_prints_the_assumption(
     mocker, monkeypatch
 ):
@@ -269,6 +276,7 @@ async def test_free_allowance_env_var_prices_the_fee_at_zero_and_prints_the_assu
 # ---- adapter, evaluator, snapshot file -------------------------------------------------------
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_adapter_returns_fees_and_assumptions_without_touching_the_token_digest():
     call = CapturedCall(
         model_version="gemini-2.5-flash",
@@ -290,6 +298,7 @@ def test_adapter_returns_fees_and_assumptions_without_touching_the_token_digest(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_the_eval_metric_scores_a_priced_with_assumption_invocation(mocker):
     store = UsageStore()
     await _capture(store, mocker, [_response(grounding=_search(1))], invocation_id="inv-1")
@@ -316,6 +325,7 @@ async def test_the_eval_metric_scores_a_priced_with_assumption_invocation(mocker
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_a_v4_snapshot_file_reads_back_without_a_priced_fee(mocker, tmp_path: Path):
     store = UsageStore()
     await _capture(store, mocker, [_response(grounding=_search(1))])
@@ -348,6 +358,7 @@ def _is_search_grounded(row: dict) -> bool:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_replaying_the_real_2026_09_21_captures_prices_one_fee_per_grounded_2_5_call(mocker):
     # Real google-adk 2.9.2 responses on the Gemini API (vertexai_backend False on every row).
     rows = [r for r in _replay_rows() if r["model_version"].startswith("gemini-2.5")]

@@ -49,6 +49,7 @@ def _fixture_returns_nothing() -> None:
     """An entrypoint that ran no agent at all (the plugin never fired)."""
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_report_normal_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     snap = _snapshot(tmp_path / "snap.json", _TWO_CALLS)
 

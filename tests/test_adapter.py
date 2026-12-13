@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
+
 from adk_tracegauge._adapter import build_session_digest, price_digest, unknown_model_message
 from adk_tracegauge._pricing import (
     ASSUME_LOCAL_ENV_VAR,
@@ -31,6 +33,7 @@ def _call(
     )
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_build_session_digest_happy_path_single_call():
     result = build_session_digest("inv-1", [_call()])
     assert result.ok
@@ -176,18 +179,21 @@ def test_build_session_digest_zero_tool_use_prompt_tokens_has_no_component():
     assert result.unpriced_components == ()
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_build_session_digest_uses_base_rate_at_or_below_long_context_threshold():
     result = build_session_digest("inv-1", [_call(model="gemini-2.5-pro", prompt=200_000)])
     assert result.ok
     assert result.digest.turns[0].model == "gemini-2.5-pro"
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_build_session_digest_uses_long_context_rate_one_token_above_threshold():
     result = build_session_digest("inv-1", [_call(model="gemini-2.5-pro", prompt=200_001)])
     assert result.ok
     assert result.digest.turns[0].model == "gemini-2.5-pro-long-context"
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_build_session_digest_no_tiering_for_models_without_a_long_context_tier():
     # gemini-2.5-flash has no long-context entry -- a huge prompt must not
     # spuriously resolve to some other model's tier.

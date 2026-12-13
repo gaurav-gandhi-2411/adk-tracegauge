@@ -39,6 +39,7 @@ def test_published_summary_line(report_output: str) -> None:
     )
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_the_two_priced_invocations_and_their_costs(report_output: str) -> None:
     rows = {m.group(1): ln for ln in report_output.splitlines() if (m := _TABLE_ROW.match(ln))}
     assert set(rows) == {"e-inv-1", "e-inv-2", "e-inv-3"}
