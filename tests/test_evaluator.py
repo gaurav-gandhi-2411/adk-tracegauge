@@ -314,6 +314,7 @@ def test_mixed_priced_and_unpriced_invocations_sums_only_the_priced_ones():
     assert result.per_invocation_results[1].score is None
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_stale_price_table_entry_warns_in_rationale_and_via_python_warnings(monkeypatch):
     import adk_tracegauge._pricing as pricing
 
@@ -419,6 +420,7 @@ def test_cached_token_discount_matches_hand_calculated_value():
     assert "cache_read=$0.012000" in pir.rubric_scores[0].rationale
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_long_context_tier_at_exactly_the_threshold_uses_base_rate():
     # gemini-2.5-pro base rate: $1.25/Mtok input. Exactly 200,000 tokens is
     # still the <=200k tier per Google's own "<=200k" / ">200k" split.
@@ -442,6 +444,7 @@ def test_long_context_tier_at_exactly_the_threshold_uses_base_rate():
     assert "model=gemini-2.5-pro " in pir.rubric_scores[0].rationale
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_long_context_tier_one_token_above_threshold_uses_the_higher_rate():
     # gemini-2.5-pro long-context rate: $2.50/Mtok input -- exactly double
     # the base rate, triggered the instant prompt_token_count exceeds 200k.
@@ -511,17 +514,22 @@ def test_price_as_of_appears_in_the_rationale():
     assert "price_as_of=unknown" not in pir.rubric_scores[0].rationale
 
 
-def test_stale_price_warning_names_only_the_stale_model_not_a_fresh_one(monkeypatch):
+def test_stale_price_warning_names_only_the_stale_model_not_a_fresh_one(
+    monkeypatch, pricing_day_2026_11_30
+):
     import copy
     import warnings as warnings_module
-    from datetime import date, timedelta
+    from datetime import timedelta
 
     import adk_tracegauge._pricing as pricing_module
     import adk_tracegauge.evaluator as evaluator_module
 
     real_prices = pricing_module.load_gemini_prices()
     patched = copy.deepcopy(real_prices)
-    old_date = (date.today() - timedelta(days=pricing_module.STALE_THRESHOLD_DAYS + 30)).isoformat()
+    # Relative to the pinned pricing day, not the wall clock: staleness is judged on that day.
+    old_date = (
+        pricing_day_2026_11_30 - timedelta(days=pricing_module.STALE_THRESHOLD_DAYS + 30)
+    ).isoformat()
     patched["models"]["gemini-2.5-flash"]["fetched_on"] = old_date
     # gemini-2.5-flash-lite is left at its real (fresh) fetched_on.
 
@@ -570,6 +578,7 @@ def test_stale_price_warning_names_only_the_stale_model_not_a_fresh_one(monkeypa
 # --- Phase 3 B2: promotional pricing rationale/warnings --------------------
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_promo_active_rationale_states_the_promo_is_active_and_its_expiry_date():
     # gemini-3.6-flash is a REAL bundled entry, genuinely inside its
     # promo window as of the date this table was fetched (promo_until

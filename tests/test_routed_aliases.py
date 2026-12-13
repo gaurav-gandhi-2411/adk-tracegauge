@@ -61,6 +61,7 @@ def test_an_alias_that_routes_to_an_alias_is_a_table_error_not_a_chase():
         resolve_model("gemini-3.5-flash", prices)
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_gemini_3_8_flash_is_priced_and_its_variants_stay_unknown():
     resolved = resolve_model("gemini-3.8-flash")
     assert resolved is not None and resolved.model_key == "gemini-3.8-flash"
@@ -107,6 +108,7 @@ async def _price(mocker, response: LlmResponse):
         ("gemini-3.7-flash", "gemini-3.8-flash", 113, 0.0004455),
     ],
 )
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_the_real_alias_responses_are_priced_under_the_served_model(
     mocker, requested: str, served: str, thoughts: int, expected_usd: float
 ):
