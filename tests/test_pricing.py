@@ -32,6 +32,7 @@ def test_load_gemini_prices_has_required_schema_keys():
     assert "default_model" in prices
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_resolve_exact_match():
     resolved = resolve_model("gemini-2.5-pro")
     assert resolved is not None
@@ -40,6 +41,7 @@ def test_resolve_exact_match():
     assert resolved.output_usd_per_mtok == 10.00
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_resolve_strips_trailing_date_suffix():
     resolved = resolve_model("gemini-2.5-flash-20260601")
     assert resolved is not None
@@ -102,6 +104,7 @@ def test_known_model_keys_is_sorted_and_nonempty():
         ("gemini-3.1-pro-preview", 2.00, 12.00),
     ],
 )
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_base_tier_rates_match_published_figures(model_version, expected_input, expected_output):
     resolved = resolve_model(model_version)
     assert resolved is not None
@@ -123,6 +126,7 @@ def test_gemini_3_1_pro_preview_long_context_rate_matches_published_figure():
     assert resolved.output_usd_per_mtok == 18.00
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_resolve_model_for_call_returns_base_tier_at_exactly_the_threshold():
     resolved = resolve_model_for_call("gemini-2.5-pro", 200_000)
     assert resolved is not None
@@ -130,6 +134,7 @@ def test_resolve_model_for_call_returns_base_tier_at_exactly_the_threshold():
     assert resolved.input_usd_per_mtok == 1.25
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_resolve_model_for_call_returns_long_context_tier_one_token_above_threshold():
     resolved = resolve_model_for_call("gemini-2.5-pro", 200_001)
     assert resolved is not None
@@ -138,6 +143,7 @@ def test_resolve_model_for_call_returns_long_context_tier_one_token_above_thresh
     assert resolved.output_usd_per_mtok == 15.00
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_resolve_model_for_call_no_tiering_for_a_model_without_a_long_context_entry():
     resolved = resolve_model_for_call("gemini-2.5-flash", 50_000_000)
     assert resolved is not None
@@ -148,6 +154,7 @@ def test_resolve_model_for_call_unknown_model_returns_none():
     assert resolve_model_for_call("totally-made-up-model-xyz", 1_000) is None
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_resolve_model_unaffected_by_token_count_still_returns_base_tier():
     # resolve_model (no token count arg) always returns the base rate --
     # existing callers relying on this behavior before schema_version 2
@@ -333,6 +340,7 @@ def test_resolve_handles_dashed_date_suffix_on_a_litellm_prefixed_model():
     assert resolved.input_usd_per_mtok == 1.25
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_resolve_still_handles_gemini_style_dateless_8digit_suffix():
     # Regression guard: the new dashed-date regex must not interfere with
     # the original Gemini/Anthropic-style no-dash 8-digit suffix.

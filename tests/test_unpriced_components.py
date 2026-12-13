@@ -80,6 +80,7 @@ def _search(n: int = 2) -> genai_types.GroundingMetadata:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("model", ["gemini-2.5-flash", "gemini-3.5-flash"])
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_builtin_google_search_is_flagged_on_2_5_and_3_x(mocker, model: str):
     # 1,000 in x $0.30/M + 200 out x $2.50/M = $0.000800 on 2.5; 3.5-flash is priced as the model
     # Google routes it to, $0.75/$3.75: 1,000 x 0.75/M + 200 x 3.75/M = $0.000750 + $0.000750 =
@@ -175,6 +176,7 @@ async def test_a_plain_call_and_an_empty_grounding_object_are_not_flagged(mocker
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_audio_input_is_left_out_and_flagged_never_priced_at_the_text_rate(mocker):
     # gemini-3.5-flash publishes no separate audio rate, so audio stays flagged. 1,000 prompt
     # tokens of which 400 audio. Priced part: 600 x $0.75/M = $0.000450 + 200 x $3.75/M =
@@ -200,6 +202,7 @@ async def test_audio_input_is_left_out_and_flagged_never_priced_at_the_text_rate
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_audio_input_is_priced_at_the_published_audio_rate_when_there_is_one(mocker):
     # PRE-REGISTERED (suite case A1): gemini-2.5-flash, 200 text + 1,000 audio in, 100 out.
     # 200 x $0.30/M + 1,000 x $1.00/M + 100 x $2.50/M = 0.00006 + 0.001 + 0.00025 = $0.001310.
@@ -219,6 +222,7 @@ async def test_audio_input_is_priced_at_the_published_audio_rate_when_there_is_o
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_cached_audio_is_priced_at_the_audio_cached_rate(mocker):
     # 1,000 prompt: 400 audio, 600 text; 500 cached, 200 of them audio (gemini-2.5-flash).
     # text: 300 fresh x 0.30/M = 0.00009, 300 cached x 0.03/M = 0.000009;
@@ -244,6 +248,7 @@ async def test_cached_audio_is_priced_at_the_audio_cached_rate(mocker):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_cached_audio_tokens_are_removed_from_the_cache_read_too(mocker):
     # gemini-3.5-flash has no audio rate, so audio stays flagged and is removed from the cache
     # read too. 1,000 prompt: 400 audio, 600 text; 500 cached, 200 of them audio. Priced: 300

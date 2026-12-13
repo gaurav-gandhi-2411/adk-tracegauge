@@ -538,6 +538,7 @@ def test_fidelity_cases_cover_every_model_in_the_bundled_price_table():
     )
 
 
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 def test_long_context_tiering_boundary_resolves_correctly_adk_tracegauge_only():
     """Phase 5 S5 5.3 -- tiering-boundary check, ADK-TRACEGAUGE ONLY (no
     tracegauge comparison possible: tracegauge has no context-length-tiering
