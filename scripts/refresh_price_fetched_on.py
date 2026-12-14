@@ -1,10 +1,12 @@
-"""scripts/refresh_price_fetched_on.py -- weekly refresh of the price table's ``fetched_on`` dates.
+"""scripts/refresh_price_fetched_on.py -- release-time refresh of the price table's ``fetched_on`` dates.
 
 Why: the release gate (``check_price_freshness.py --max-age-days 30``) and the test suite fail once
 any entry's ``fetched_on`` is more than 30 days old, and the only way to move that date was a hand
 edit. On 2026-11-03 every entry had been fetched on 2026-10-30, so the gate (and every PR's CI)
-would have gone red on 2026-11-30 with no price having changed. This script lets the weekly
-``Price table freshness`` workflow do the routine part of the re-verify.
+would have gone red on 2026-11-30 with no price having changed. This script lets the
+``Price table freshness`` workflow do the routine part of the re-verify. Since 2026-12-14 it opens
+its PR only on a ``workflow_dispatch`` (step 1 of a release): a refreshed table on main never
+reaches installed users, so the date matters only to the release gate.
 
 What it does, and only this:
 1. Runs the full vendor audit (``check_price_table_vs_vendor.collect``: every vendor pricing and

@@ -117,6 +117,11 @@ this package, and are worth understanding before you touch either:
   goes stale during a quiet period (no commits, but real-world prices
   changed) would otherwise go unnoticed until the next unrelated commit.
   Pure date arithmetic against the JSON file, zero network/API calls.
+  The same workflow also audits every entry against each vendor's live page
+  (red on any MISMATCH, UNVERIFIED row or fetch failure). Since 2026-12-14 the
+  re-dating PR (`fetched_on` moved to today for every entry that re-verified)
+  is opened only by a `workflow_dispatch` with `dry_run=false`, as the first
+  step of a release; the weekly scheduled run audits only.
 
 - **`.github/workflows/pypi-canary.yml`** (daily cron +
   `workflow_dispatch`) installs the *latest*, unpinned `google-adk[eval]`
