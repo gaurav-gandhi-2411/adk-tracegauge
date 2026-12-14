@@ -14,6 +14,7 @@ concurrency:
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 21  # slowest green 402 s (3.12, run 46156766233); 3x = 20.1 min
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +78,7 @@ jobs:
   # its own merits.
   wheel-smoke-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # slowest green 25 s; 3x = 1.25 min, 5-minute floor
     steps:
       - uses: actions/checkout@v7
 
@@ -188,6 +190,7 @@ jobs:
   # still match. If this job fails, bare-adk is skipped and its required checks stay unmet.
   adk-legs:
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # slowest green 11 s; 3x = 0.55 min, 5-minute floor
     outputs:
       legs: ${{ steps.legs.outputs.legs }}
     steps:
@@ -200,6 +203,7 @@ jobs:
   bare-adk:
     needs: adk-legs
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # slowest green 29 s (2.6.0); 3x = 1.45 min, 5-minute floor
     strategy:
       fail-fast: false
       matrix:
@@ -244,6 +248,7 @@ jobs:
     if: ${{ always() }}
     needs: [adk-legs, bare-adk]
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # slowest green 5 s; 3x = 0.25 min, 5-minute floor
     steps:
       - name: Every leg in .github/tested-adk-legs.json passed
         env:
@@ -261,6 +266,7 @@ jobs:
   # then google-adk[eval] is pinned to the floor in that same environment.
   full-suite-floor:
     runs-on: ubuntu-latest
+    timeout-minutes: 6  # slowest green 119 s (2.6.0); 3x = 5.95 min
     strategy:
       fail-fast: false
       matrix:
@@ -304,6 +310,7 @@ jobs:
   # readme_renderer (the library PyPI uses) and fails on a relative link or a dead in-page anchor.
   readme-pypi:
     runs-on: ubuntu-latest
+    timeout-minutes: 5  # slowest green 19 s; 3x = 0.95 min, 5-minute floor
     steps:
       - uses: actions/checkout@v7
 
