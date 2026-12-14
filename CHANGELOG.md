@@ -9,6 +9,17 @@ see `CONTRIBUTING.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **gemini-3.5-flash-lite prices audio input at $0.30 and cached audio at $0.03 per Mtok** instead of leaving them
+  out.
+  - Google's page publishes one input rate for "text / image / video / audio" ($0.30) and one unlabelled caching rate
+    ($0.03), read 2026-12-14.
+  - This also covers gemini-2.5-flash, which routes to gemini-3.5-flash-lite from 2026-12-01. 0.11.1 left those audio
+    tokens out, flagged, so its total was a declared lower bound.
+- The vendor audit reads an all-modality input rate that names audio as the audio rate, and the caching cell's single
+  rate as the cached audio rate. An entry without them is a MISMATCH. Promotional cells are not read this way.
+
 ## [0.11.1] — 2026-12-14
 
 ### Fixed
