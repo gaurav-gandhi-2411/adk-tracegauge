@@ -123,7 +123,14 @@ jobs:
   # but GitHub does not attach workflow_dispatch check suites to the PR, so branch protection
   # reported the required checks missing (mergeStateStatus BLOCKED) and merge_gate.py gate 2 failed
   # with all 12 required checks "absent".
+  #
+  # Release time only (owner decision, 2026-12-14). A refreshed table on main never reaches installed
+  # users: fetched_on only matters to the release gate (release.yml preflight-prices, 30 days). So the
+  # weekly SCHEDULED run keeps the full vendor audit above (red on any MISMATCH, UNVERIFIED or fetch
+  # failure) but no longer opens a re-dating PR, which had needed an owner step every week. The
+  # re-dating PR is opened only by a workflow_dispatch with dry_run=false, as step 1 of a release.
   refresh-fetched-on:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the refresh branch; delete a superseded refresh PR's branch
