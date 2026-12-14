@@ -223,6 +223,68 @@ async def test_audio_input_is_priced_at_the_published_audio_rate_when_there_is_o
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("pricing_day_2026_11_30")
+@pytest.mark.parametrize("model", ["gemini-3.5-flash-lite", "gemini-2.5-flash"])
+async def test_audio_is_priced_at_gemini_3_5_flash_lite_s_one_input_rate(
+    mocker, monkeypatch, model
+):
+    # gemini-3.5-flash-lite publishes one input rate for "text / image / video / audio" ($0.30) and one
+    # caching rate ($0.03) (read 2026-12-14). Suite case A1's shape: 200 text + 1,000 audio in, 100 out:
+    # 1,200 x $0.30/M + 100 x $2.50/M = $0.00036 + $0.00025 = $0.00061, nothing left out (0.11.1 left the
+    # 1,000 audio tokens out: $0.00031, flagged). gemini-2.5-flash routes to it from 2026-12-01, so a
+    # response that still reports gemini-2.5-flash on a day after the route is priced the same way.
+    from datetime import date
+
+    from adk_tracegauge import _pricing
+
+    monkeypatch.setattr(_pricing, "_today", lambda: date(2026, 12, 14))
+    store = UsageStore()
+    await _capture(
+        store,
+        mocker,
+        [
+            _response(
+                model=model, prompt=1200, output=100, prompt_details=_details(text=200, audio=1000)
+            )
+        ],
+    )
+
+    snap = build_snapshot(store)
+
+    (record,) = snap.records
+    assert record.models == ["gemini-3.5-flash-lite"]
+    assert record.cost_usd == pytest.approx(0.00061)
+    assert record.unpriced_components == []
+    assert total_is_complete(snap)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
+async def test_cached_audio_on_gemini_3_5_flash_lite_is_priced_at_its_one_caching_rate(mocker):
+    # 1,000 prompt: 400 audio, 600 text; 500 cached, 200 of them audio. Every input token at $0.30/M,
+    # every cached one at $0.03/M: 500 fresh x 0.30/M = 0.00015, 500 cached x 0.03/M = 0.000015,
+    # out 200 x 2.50/M = 0.0005 -> $0.000665.
+    store = UsageStore()
+    await _capture(
+        store,
+        mocker,
+        [
+            _response(
+                model="gemini-3.5-flash-lite",
+                cached=500,
+                prompt_details=_details(text=600, audio=400),
+                cache_details=_details(text=300, audio=200),
+            )
+        ],
+    )
+
+    (record,) = build_snapshot(store).records
+
+    assert record.cost_usd == pytest.approx(0.000665)
+    assert record.unpriced_components == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("pricing_day_2026_11_30")
 async def test_cached_audio_is_priced_at_the_audio_cached_rate(mocker):
     # 1,000 prompt: 400 audio, 600 text; 500 cached, 200 of them audio (gemini-2.5-flash).
     # text: 300 fresh x 0.30/M = 0.00009, 300 cached x 0.03/M = 0.000009;

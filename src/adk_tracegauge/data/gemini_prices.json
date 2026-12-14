@@ -273,8 +273,10 @@
       "output_usd_per_mtok": 2.50,
       "source_url": "https://ai.google.dev/gemini-api/docs/pricing",
       "fetched_on": "2026-12-13",
-      "note": "Standard tier. No context-length tiering or time-limited promotional rate published for this model.",
+      "note": "Standard tier. No context-length tiering or time-limited promotional rate published for this model. Audio (added 2026-12-14): the page's input price is one rate for every modality, '$0.30 (text / image / video / audio)', and its caching price one unlabelled rate, '$0.03' (https://aistudio.google.com/docs/pricing, the redirect target of source_url, read 2026-12-14T09:40:45Z, sha256 prefix 07c76e102fcb7e22), so audio input is priced at $0.30 and cached audio at $0.03 instead of being left out.",
       "cached_input_usd_per_mtok": 0.03,
+      "audio_input_usd_per_mtok": 0.30,
+      "audio_cached_input_usd_per_mtok": 0.03,
       "grounding": {
         "google_search": {
           "unit": "per_search_query",

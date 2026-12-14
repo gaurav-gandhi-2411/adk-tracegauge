@@ -20,6 +20,7 @@ from datetime import date
 from unittest.mock import patch
 
 import pytest
+from scripts import check_price_table_vs_vendor as cv
 from scripts.check_price_table_vs_vendor import (
     ANTHROPIC_DEPRECATIONS_URL,
     ANTHROPIC_MD_URL,
@@ -542,16 +543,54 @@ def test_a_per_entry_cached_rate_off_the_global_multiplier_is_checked_against_th
     assert bad["gpt-5.1"].status == "MISMATCH"
 
 
-def test_google_audio_rates_are_parsed_and_all_modality_cells_are_not_audio():
+def test_google_audio_rates_are_parsed_and_an_all_modality_cell_is_the_audio_rate():
     model = parse_google_html(_GOOGLE_HTML, "gemini-2.5-flash-lite")
     assert model is not None and (model.audio_input, model.audio_cached) == (0.30, 0.03)
     pro = parse_google_html(_GOOGLE_HTML, "gemini-2.5-pro")
     assert pro is not None and pro.audio_input is None
-    all_modalities = _GOOGLE_HTML.replace(
+    # gemini-3.5-flash-lite's shape (read 2026-12-14): one input rate naming audio among the
+    # modalities, and one unlabelled caching rate. Both are the audio rates (changed 2026-12-14; until
+    # then a flat cell was read as "no audio rate" and audio stayed flagged for this model).
+    flat_html = _GOOGLE_HTML.replace(
         "$0.10 (text / image / video)<br>$0.30 (audio)", "$0.10 (text / image / video / audio)"
+    ).replace("$0.01 (text / image / video)<br>$0.03 (audio)<br>", "$0.01<br>")
+    flat = parse_google_html(flat_html, "gemini-2.5-flash-lite")
+    assert flat is not None and (flat.audio_input, flat.audio_cached) == (0.10, 0.01)
+    assert flat.standard.input == 0.10 and flat.standard.cached == 0.01
+
+
+def test_a_flat_input_rate_without_audio_or_a_labelled_cache_cell_gives_no_audio_cached_rate():
+    # "(text / image / video)" names no audio: no audio rate at all.
+    no_audio = _GOOGLE_HTML.replace(
+        "$0.10 (text / image / video)<br>$0.30 (audio)", "$0.10 (text / image / video)"
     )
-    flat = parse_google_html(all_modalities, "gemini-2.5-flash-lite")
-    assert flat is not None and flat.audio_input is None
+    no_audio = no_audio.replace("$0.01 (text / image / video)<br>$0.03 (audio)<br>", "$0.01<br>")
+    model = parse_google_html(no_audio, "gemini-2.5-flash-lite")
+    assert model is not None and (model.audio_input, model.audio_cached) == (None, None)
+    # flat input including audio, but a caching cell split by modality without an audio group: the
+    # cached audio rate is not guessed from the text group.
+    split_cache = _GOOGLE_HTML.replace(
+        "$0.10 (text / image / video)<br>$0.30 (audio)", "$0.10 (text / image / video / audio)"
+    ).replace(
+        "$0.01 (text / image / video)<br>$0.03 (audio)<br>", "$0.01 (text / image / video)<br>"
+    )
+    model = parse_google_html(split_cache, "gemini-2.5-flash-lite")
+    assert model is not None and (model.audio_input, model.audio_cached) == (0.10, None)
+
+
+def test_a_promotional_all_modality_cell_is_not_read_as_an_audio_rate():
+    # gemini-3.6/3.8-flash's cells on 2026-12-14 carry the modality label inside a promotion; the schema
+    # has no audio field for a promotion's successor, so the audit does not demand one.
+    assert (
+        cv._flat_audio_rate(
+            "$0.75 (text / image / video / audio) through December 31, 2026. "
+            "$1.50 (text / image / video / audio) starting January 1, 2027."
+        )
+        is None
+    )
+    assert cv._flat_audio_rate("$0.30 (text / image / video / audio)") == 0.30
+    assert cv._flat_audio_rate("$0.30 (text / image / video)") is None
+    assert cv._flat_audio_rate("$0.30 (text / audiobook)") is None
 
 
 def test_an_audio_rate_the_page_publishes_but_the_entry_lacks_is_a_mismatch():

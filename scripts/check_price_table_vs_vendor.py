@@ -325,12 +325,20 @@ class _Cell:
     storage: float | None = None
     image_video_split: bool = False
     audio: float | None = None
+    audio_flat: bool = False
+    """True when ``audio`` comes from one rate for every modality, not a separate audio group."""
+    labelled: bool = False
+    """True when the cell names any modality group ``(...)``; False for one unlabelled rate."""
 
 
 _MODALITY_GROUP_RE = re.compile(r"\$[\d.]+\s*\(([^)]*)\)")
 _AUDIO_RE = re.compile(r"\$([\d.]+)\s*\(audio\)")
-"""A price group labelled exactly ``(audio)``. ``(text / image / video / audio)`` is one rate for
-every modality and deliberately does NOT match: there is no separate audio rate to price."""
+"""A price group labelled exactly ``(audio)``: a separate audio rate."""
+_FLAT_AUDIO_RE = re.compile(r"\$([\d.]+)\s*\(([^)]*/[^)]*)\)")
+"""A price group naming several modalities, e.g. ``$0.30 (text / image / video / audio)``. When its
+label includes audio, that one rate IS the audio rate (gemini-3.5-flash-lite, read 2026-12-14), so the
+entry must carry it or audio stays flagged for a model whose audio rate is published. Promotional
+cells are not read this way: the schema has no audio field for a promotion's successor rate."""
 _GROUNDING_RE = re.compile(
     r"\$([\d.]+)\s*(?:/|per)\s*1,000\s*(grounded prompts?|search (?:queries|requests)|requests)"
 )
@@ -346,6 +354,16 @@ def _image_video_split(text: str) -> bool:
     return any(("image" in g or "video" in g) for g in groups if "text" not in g)
 
 
+def _flat_audio_rate(text: str) -> float | None:
+    """The rate of a multi-modality group that includes audio, or None (see ``_FLAT_AUDIO_RE``)."""
+    if "through" in text or "starting" in text:
+        return None  # a promotional cell: not read for audio
+    for price, label in _FLAT_AUDIO_RE.findall(text):
+        if "audio" in [part.strip().lower() for part in label.split("/")]:
+            return float(price)
+    return None
+
+
 def _parse_cell(text: str) -> _Cell | None:
     split = _image_video_split(text)
     cell = _parse_cell_prices(text)
@@ -356,7 +374,9 @@ def _parse_cell(text: str) -> _Cell | None:
         else replace(
             cell,
             image_video_split=split,
-            audio=float(audio.group(1)) if audio else None,
+            audio=float(audio.group(1)) if audio else _flat_audio_rate(text),
+            audio_flat=audio is None and _flat_audio_rate(text) is not None,
+            labelled=bool(_MODALITY_GROUP_RE.search(text)),
         )
     )
 
@@ -556,9 +576,22 @@ def parse_google_html(html: str, slug: str) -> GoogleModel | None:
         storage_usd_per_mtok_hour=c.storage if c else None,
         image_video_split=i.image_video_split,
         audio_input=i.audio,
-        audio_cached=c.audio if c else None,
+        audio_cached=_audio_cached(i, c),
         grounding=grounding,
     )
+
+
+def _audio_cached(i: _Cell, c: _Cell | None) -> float | None:
+    """The audio cached rate: a separate ``(audio)`` group in the caching cell, or, when the input
+    cell is one rate for every modality including audio, the caching cell's single unlabelled rate
+    (gemini-3.5-flash-lite: input "$0.30 (text / image / video / audio)", caching "$0.03")."""
+    if c is None:
+        return None
+    if c.audio is not None:
+        return c.audio
+    if i.audio_flat and not c.labelled and c.after_promo is None:
+        return c.standard
+    return None
 
 
 def _fmt(rate: Rate | None) -> str:
