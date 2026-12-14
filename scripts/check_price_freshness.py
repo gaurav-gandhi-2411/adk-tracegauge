@@ -23,8 +23,12 @@ Two INDEPENDENT checks, either of which fails the run (exit 1):
    while promo_until is imminent), so this is not folded into check 1.
    Exception (GG decision, 2026-11-28): a promotion inside the window does not
    refuse when the entry carries a vendor-verified, fresh successor rate
-   effective the day after promo_until -- see ``_verified_successor``. An
-   already-expired promotion still refuses.
+   effective the day after promo_until -- see ``_verified_successor``.
+   Extended (GG decision, 2026-12-14): an already-expired promotion does not
+   refuse either when that same verified, fresh successor rate is the one now
+   in effect (its effective_from, promo_until + 1, has arrived, and _pricing
+   switches to it by date). An expired promotion with no successor rate, or a
+   stale or mismatched one, still refuses.
 
 Pure date arithmetic against the bundled JSON file -- no network calls, no paid
 API calls, zero cost. Both checks are deliberately evaluated against "today" as
@@ -129,7 +133,11 @@ def _verified_successor(
       (the same limit ``fetched_on`` has; refresh_price_fetched_on.py moves it only when the
       entry's whole audit row, successor rate included, is VERIFIED).
 
-    An already-expired promotion is NOT covered: that still refuses until the table is edited."""
+    Extended 2026-12-14 (GG decision) to an already-expired promotion: past ``promo_until`` the
+    successor rate is the one in effect (``effective_from`` has arrived and _pricing switches to it
+    by date), so a vendor-verified, fresh successor means the table prices today's calls at a
+    verified rate and the refusal blocks nothing worth blocking. The same conditions apply; without
+    them an expired promotion still refuses."""
     std = entry.get("standard_rate")
     if not isinstance(std, dict):
         return None
@@ -170,8 +178,9 @@ def _check_promo_expiry(
     Phase 3 B2 2.4's requirement to report both conditions distinctly. The
     days-left element is None only for an unparseable promo_until (distinct
     from a real 0-or-negative day count, which is a legitimate value, not a
-    sentinel). A promotion inside the warning window whose entry carries a
-    verified, fresh successor rate (_verified_successor) is not listed."""
+    sentinel). A promotion inside the warning window, or already expired, whose
+    entry carries a verified, fresh successor rate (_verified_successor) is not
+    listed."""
     expiring_soon: list[tuple[str, str, int | None, str]] = []
     already_expired: list[tuple[str, str, int | None, str]] = []
     for model_key, entry in models.items():
@@ -187,11 +196,13 @@ def _check_promo_expiry(
             already_expired.append((model_key, str(promo_until), None, source_url))
             continue
         days_left = (promo_until_date - today).days
-        if days_left < 0:
-            already_expired.append((model_key, str(promo_until), days_left, source_url))
-        elif days_left <= PROMO_EXPIRY_WARNING_DAYS and not _verified_successor(
+        if days_left > PROMO_EXPIRY_WARNING_DAYS or _verified_successor(
             entry, promo_until_date, today, max_age_days
         ):
+            continue
+        if days_left < 0:
+            already_expired.append((model_key, str(promo_until), days_left, source_url))
+        else:
             expiring_soon.append((model_key, str(promo_until), days_left, source_url))
     return expiring_soon, already_expired
 
@@ -199,15 +210,16 @@ def _check_promo_expiry(
 def _waived_promos(
     models: dict[str, dict[str, object]], today: date, max_age_days: int
 ) -> list[tuple[str, int, str]]:
-    """(key, days left, successor description) for each promotion inside the warning window that
-    _check_promo_expiry did not list because a verified successor rate is in place."""
+    """(key, days left, successor description) for each promotion inside the warning window or
+    already expired (days left < 0) that _check_promo_expiry did not list because a verified
+    successor rate is in place."""
     waived: list[tuple[str, int, str]] = []
     for model_key, entry in models.items():
         promo_until = _promo_until_date(entry) if entry.get("promo_until") else None
         if promo_until is None:
             continue
         days_left = (promo_until - today).days
-        if 0 <= days_left <= PROMO_EXPIRY_WARNING_DAYS:
+        if days_left <= PROMO_EXPIRY_WARNING_DAYS:
             successor = _verified_successor(entry, promo_until, today, max_age_days)
             if successor:
                 waived.append((model_key, days_left, successor))
@@ -233,10 +245,16 @@ def main(argv: list[str] | None = None) -> int:
     stale = _check_staleness(models, today, max_age_days)
     expiring_soon, already_expired = _check_promo_expiry(models, today, max_age_days)
     for model_key, days_left, successor in _waived_promos(models, today, max_age_days):
-        print(
-            f"promotion ending in {days_left} day(s), not refused: {model_key} carries a "
-            f"vendor-verified {successor}."
-        )
+        if days_left < 0:
+            print(
+                f"promotion ended {-days_left} day(s) ago, not refused: {model_key}'s "
+                f"vendor-verified {successor} is now in effect."
+            )
+        else:
+            print(
+                f"promotion ending in {days_left} day(s), not refused: {model_key} carries a "
+                f"vendor-verified {successor}."
+            )
 
     if not stale and not expiring_soon and not already_expired:
         checked = sum(1 for entry in models.values() if not entry.get("retired"))

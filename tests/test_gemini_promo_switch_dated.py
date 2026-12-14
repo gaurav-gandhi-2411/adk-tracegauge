@@ -93,8 +93,12 @@ def test_gemini_2_5_pro_is_retired_not_routed_so_the_switch_leaves_it_alone(froz
         # effective 2027-01-01 (rule change 2026-11-28; tests/test_promo_gate_verified_successor.py
         # covers the rule itself and the weekly refresh that keeps verified_on fresh).
         (date(2026, 12, 17), [], []),
-        # After the switch the old rule still applies: refuses until the promotions are retired.
-        (_FIRST_STANDARD_DAY, [], list(_PROMO_MODELS)),
+        # After the switch (rule extended 2026-12-14): no refusal while the successor rate now in
+        # effect is still fresh (bundled verified_on 2026-12-13, so through 2027-01-12) ...
+        (_FIRST_STANDARD_DAY, [], []),
+        (date(2027, 1, 12), [], []),
+        # ... and the refusal returns once it is not (no refresh in this test).
+        (date(2027, 1, 13), [], list(_PROMO_MODELS)),
     ],
 )
 def test_release_gate_promo_check_around_the_switch(
