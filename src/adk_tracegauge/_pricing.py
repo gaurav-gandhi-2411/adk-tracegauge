@@ -643,8 +643,8 @@ def is_routed(entry: dict[str, Any], today: date | None = None) -> bool:
     """True when the entry is a routed alias on ``today``: it has ``routed_to``, and either no
     ``routed_from`` (routed already, like gemini-3.5-flash) or a ``routed_from`` date that has arrived.
 
-    ``routed_from`` exists for a route the vendor has announced for a future day (gemini-2.5-pro and
-    gemini-2.5-flash from 2026-12-01): until then the entry keeps its own verified rates, from that day
+    ``routed_from`` exists for a route the vendor has announced for a future day (gemini-2.5-flash
+    from 2026-12-01; gemini-2.5-pro was routed the same way until 0.11.1, which retires it instead): until then the entry keeps its own verified rates, from that day
     a call resolves to the target and is priced at the target's rates, without a table edit.
     An unparseable ``routed_from`` is NOT routed, so the entry keeps its own rates and stays under
     verification; tests/test_routed_aliases.py requires every ``routed_from`` in the table to parse."""

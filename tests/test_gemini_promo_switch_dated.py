@@ -71,15 +71,17 @@ def test_standard_rate_from_2027_01_01(frozen, model_key: str) -> None:
     assert entry["cached_input_usd_per_mtok"] == pytest.approx(0.15)
 
 
-def test_gemini_2_5_pro_routed_to_3_8_flash_follows_the_switch(frozen) -> None:
-    """gemini-2.5-pro routes to gemini-3.8-flash from 2026-12-01, so it takes the promotion's end too."""
+def test_gemini_2_5_pro_is_retired_not_routed_so_the_switch_leaves_it_alone(frozen) -> None:
+    """Since 0.11.1 gemini-2.5-pro is retired_on 2026-12-01 at its last published rate, not routed to
+    gemini-3.8-flash (tests/test_gemini_2_5_pro_retired.py), so 3.8-flash's promotion ending moves nothing."""
     frozen(_LAST_PROMO_DAY)
     before = resolve_model("gemini-2.5-pro")
     frozen(_FIRST_STANDARD_DAY)
     after = resolve_model("gemini-2.5-pro")
     assert before is not None and after is not None
-    assert (before.input_usd_per_mtok, before.output_usd_per_mtok) == (0.75, 3.75)
-    assert (after.input_usd_per_mtok, after.output_usd_per_mtok) == (1.50, 7.50)
+    assert before.model_key == after.model_key == "gemini-2.5-pro"
+    assert (before.input_usd_per_mtok, before.output_usd_per_mtok) == (1.25, 10.00)
+    assert (after.input_usd_per_mtok, after.output_usd_per_mtok) == (1.25, 10.00)
 
 
 @pytest.mark.parametrize(

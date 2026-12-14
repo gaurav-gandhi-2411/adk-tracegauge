@@ -94,60 +94,59 @@ def test_gpt_4o_and_4_1_families_retire_on_their_2027_01_14_shutdown():
         assert is_retired(entry, shutdown) is True
 
 
-def test_gemini_2_5_pro_long_context_tier_retires_the_day_its_parent_routes(monkeypatch):
-    """From 2026-12-01 gemini-2.5-pro routes to gemini-3.8-flash, so a call never reaches the >200k tier,
-    and Google's pricing page no longer lists gemini-2.5-pro. Without retired_on the tier could never be
-    re-verified, and its fetched_on would age past the release gate's 30 days (2026-12-29) and refuse
-    every release from then on."""
+def test_gemini_2_5_pro_long_context_tier_retires_with_its_parent(monkeypatch):
+    """Google's pricing page no longer lists gemini-2.5-pro, so neither its base rate nor its >200k tier
+    can be re-verified: both are retired_on 2026-12-01 (the tier since 0.11.0, the parent since 0.11.1,
+    which stopped routing it). Without retired_on the tier's fetched_on would age past the release gate's
+    30 days and refuse every release. The tier keeps pricing a >200k prompt on both sides of the date."""
     models = load_gemini_prices()["models"]
     tier = models["gemini-2.5-pro-long-context"]
-    assert tier["retired_on"] == models["gemini-2.5-pro"]["routed_from"] == "2026-12-01"
+    assert tier["retired_on"] == models["gemini-2.5-pro"]["retired_on"] == "2026-12-01"
     assert is_retired(tier, date(2026, 11, 30)) is False
     assert is_retired(tier, date(2026, 12, 1)) is True
     # exempt from the freshness gate once retired, however old its fetched_on gets
     assert _check_staleness({"gemini-2.5-pro-long-context": tier}, date(2027, 6, 1), 30) == []
-    # the tier still prices a >200k prompt on the last day before routing ...
-    monkeypatch.setattr(_pricing, "_today", lambda: date(2026, 11, 30))
-    before = _pricing.resolve_model_for_call("gemini-2.5-pro", 200_001)
-    assert before is not None and before.model_key == "gemini-2.5-pro-long-context"
-    # ... and from the routing day the same call is gemini-3.8-flash's, with no long-context tier
-    monkeypatch.setattr(_pricing, "_today", lambda: date(2026, 12, 1))
-    after = _pricing.resolve_model_for_call("gemini-2.5-pro", 200_001)
-    assert after is not None and after.model_key == "gemini-3.8-flash"
+    for day in (date(2026, 11, 30), date(2026, 12, 1), date(2027, 6, 1)):
+        monkeypatch.setattr(_pricing, "_today", lambda day=day: day)
+        resolved = _pricing.resolve_model_for_call("gemini-2.5-pro", 200_001)
+        assert resolved is not None and resolved.model_key == "gemini-2.5-pro-long-context", day
+        assert (resolved.input_usd_per_mtok, resolved.output_usd_per_mtok) == (2.50, 15.00), day
 
 
-def test_gemini_2_5_pro_and_flash_are_routed_from_their_2026_12_01_shutdown_not_retired():
-    """Google's deprecations page lists both for 2026-12-01, after which their API requests route to
-    the replacement and are billed at ITS rate. retired_on would price them at their own last rate, so
-    they are routed aliases from that date instead (GG decision 2026-11-03; tests/test_routed_from_date.py
-    covers the pricing). The passed-shutdown rule accepts a routed entry, so the check stays green."""
+def test_gemini_2_5_flash_routes_and_gemini_2_5_pro_retires_on_the_2026_12_01_shutdown():
+    """Google's deprecations page lists both for 2026-12-01 and says both route to a replacement.
+    gemini-2.5-flash does (a live call on 2026-12-13 reported model_version gemini-3.5-flash-lite), so it
+    is a routed alias from that date (GG decision 2026-11-03; tests/test_routed_from_date.py covers the
+    pricing). gemini-2.5-pro did not (the same day's call got a 404), so it is retired_on that date at its
+    last published rate (GG decision 2026-12-14; tests/test_gemini_2_5_pro_retired.py). The passed-shutdown
+    rule accepts both a routed and a retired entry, so the deprecation check stays green."""
     models = load_gemini_prices()["models"]
-    expected = {"gemini-2.5-pro": "gemini-3.8-flash", "gemini-2.5-flash": "gemini-3.5-flash-lite"}
-    for key, successor in expected.items():
-        entry = models[key]
-        assert entry["deprecation"]["shutdown_on"] == entry["routed_from"] == "2026-12-01", key
-        assert entry["deprecation"]["replacement"] == entry["routed_to"] == successor, key
-        assert successor in models, successor
-        assert "retired" not in entry and "retired_on" not in entry, key
-        assert is_retired(entry, date(2026, 12, 2)) is False
+    flash, pro = models["gemini-2.5-flash"], models["gemini-2.5-pro"]
+    assert flash["deprecation"]["shutdown_on"] == flash["routed_from"] == "2026-12-01"
+    assert flash["deprecation"]["replacement"] == flash["routed_to"] == "gemini-3.5-flash-lite"
+    assert "retired" not in flash and "retired_on" not in flash
+    assert is_retired(flash, date(2026, 12, 2)) is False
+    assert pro["deprecation"]["shutdown_on"] == pro["retired_on"] == "2026-12-01"
+    assert "routed_to" not in pro and "routed_from" not in pro
+    assert "retired" not in pro  # by date, so a relisted model would be verified again
     assert "deprecation" not in models["gemini-2.5-pro-long-context"]  # not listed by Google
     assert "deprecation" not in models["gemini-2.5-flash-lite"]  # "not deprecated" on the page
+    keys = ("gemini-2.5-pro", "gemini-2.5-flash")
     for today in (date(2026, 11, 30), date(2026, 12, 1), date(2026, 12, 2)):
         rows = audit_deprecations(
-            {"models": {k: models[k] for k in expected}},
+            {"models": {k: models[k] for k in keys}},
             {},
             {},
-            dict.fromkeys(expected, date(2026, 12, 1)),
+            dict.fromkeys(keys, date(2026, 12, 1)),
             today=today,
         )
         assert {r.status for r in rows} == {"VERIFIED"}, (today, [r.detail for r in rows])
 
 
 def test_the_passed_shutdown_rule_still_fails_an_entry_that_is_neither_retired_nor_routed():
-    # The control for the exemption above: the same entry without its route is a MISMATCH from 12-02.
+    # The control for the exemptions above: the same entry without its retirement is a MISMATCH from 12-02.
     entry = dict(load_gemini_prices()["models"]["gemini-2.5-pro"])
-    entry.pop("routed_to")
-    entry.pop("routed_from")
+    entry.pop("retired_on")
     rows = audit_deprecations(
         {"models": {"gemini-2.5-pro": entry}},
         {},
