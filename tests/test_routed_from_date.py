@@ -1,10 +1,12 @@
-"""A route announced for a future day: ``routed_to`` + ``routed_from`` (gemini-2.5-pro, gemini-2.5-flash).
+"""A route announced for a future day: ``routed_to`` + ``routed_from`` (gemini-2.5-flash).
 
 Google's deprecations page (read 2026-11-02 and 2026-11-03): "effective December 1, 2026, API requests to
-gemini-2.5-pro will automatically route to gemini-3.8-flash" (gemini-2.5-flash -> gemini-3.5-flash-lite), billed
-at the successor's rates. Decision (GG, 2026-11-03): model them like the gemini-3.5-flash/-3.7-flash routed aliases
-from that date, and keep their own verified rates until then. Every date below is passed in or monkeypatched,
-never read from the clock.
+gemini-2.5-flash will automatically route to gemini-3.5-flash-lite", billed at the successor's rates. Decision
+(GG, 2026-11-03): model it like the gemini-3.5-flash/-3.7-flash routed aliases from that date, and keep its own
+verified rates until then. A live call on 2026-12-13 confirmed it (model_version gemini-3.5-flash-lite).
+gemini-2.5-pro was modelled the same way until the same day's live call got a 404 instead of a
+gemini-3.8-flash response; since 0.11.1 it is retired, not routed (tests/test_gemini_2_5_pro_retired.py).
+Every date below is passed in or monkeypatched, never read from the clock.
 """
 
 from __future__ import annotations
@@ -30,12 +32,11 @@ from adk_tracegauge._pricing import (
     is_routed,
     load_gemini_prices,
     resolve_model,
-    resolve_model_for_call,
 )
 from adk_tracegauge._store import UsageStore
 from adk_tracegauge.snapshot import build_snapshot
 
-_ROUTES = {"gemini-2.5-pro": "gemini-3.8-flash", "gemini-2.5-flash": "gemini-3.5-flash-lite"}
+_ROUTES = {"gemini-2.5-flash": "gemini-3.5-flash-lite"}
 _LAST_OWN_DAY = date(2026, 11, 30)
 _ROUTED_DAY = date(2026, 12, 1)
 
@@ -71,8 +72,9 @@ def test_is_routed(entry, today, expected):
 # --- the table ----------------------------------------------------------------------------------
 
 
-def test_the_two_entries_route_from_2026_12_01_and_keep_their_own_rates_until_then():
+def test_the_entry_routes_from_2026_12_01_and_keeps_its_own_rates_until_then():
     models = load_gemini_prices()["models"]
+    assert sorted(k for k, e in models.items() if "routed_from" in e) == sorted(_ROUTES)
     for key, target in _ROUTES.items():
         entry = models[key]
         assert entry["routed_to"] == target and entry["routed_from"] == "2026-12-01", key
@@ -120,15 +122,6 @@ def test_from_the_date_the_entry_resolves_to_the_target_and_its_rates(frozen, ke
     assert effective_prices()["models"][key]["routed_to"] == target  # passed through untouched
 
 
-def test_gemini_2_5_pros_long_context_tier_applies_only_before_the_route(frozen):
-    frozen(_LAST_OWN_DAY)
-    before = resolve_model_for_call("gemini-2.5-pro", prompt_token_count=300_000)
-    assert before is not None and before.model_key == "gemini-2.5-pro-long-context"
-    frozen(_ROUTED_DAY)
-    after = resolve_model_for_call("gemini-2.5-pro", prompt_token_count=300_000)
-    assert after is not None and after.model_key == "gemini-3.8-flash"
-
-
 def _response(model_version: str, prompt: int, output: int) -> LlmResponse:
     usage = genai_types.GenerateContentResponseUsageMetadata(
         prompt_token_count=prompt,
@@ -171,8 +164,8 @@ async def test_a_call_reporting_the_old_model_is_priced_at_the_rate_in_force_tha
     assert after == pytest.approx(
         (prompt * served.input_usd_per_mtok + output * served.output_usd_per_mtok) / 1e6
     )
-    # (gemini-3.5-flash-lite's text rates equal gemini-2.5-flash's, so for that pair the two costs are
-    # equal; gemini-2.5-pro's differ. The assertions above pin each day's rate either way.)
+    # (gemini-3.5-flash-lite's text rates equal gemini-2.5-flash's, so the two costs are equal; the
+    # assertions above pin each day's rate either way.)
 
 
 # --- the weekly vendor check ----------------------------------------------------------------------
@@ -225,26 +218,26 @@ def test_from_the_date_the_vendor_check_verifies_the_route_not_the_old_rates():
     [
         (dict(_ROUTES), "VERIFIED", "then routes to"),
         ({}, "UNVERIFIED", "no longer announces"),
-        ({"gemini-2.5-pro": "gemini-9-other"}, "MISMATCH", "Google now says 'gemini-9-other'"),
+        ({"gemini-2.5-flash": "gemini-9-other"}, "MISMATCH", "Google now says 'gemini-9-other'"),
         (None, "UNVERIFIED", "not fetched"),
     ],
 )
 def test_before_the_date_the_announced_route_is_checked_on_top_of_the_rates(routes, status, words):
-    entry = load_gemini_prices()["models"]["gemini-2.5-pro"]
-    row = AuditRow("gemini-2.5-pro", "VERIFIED", "1.25", "1.25", ["rates match"])
+    entry = load_gemini_prices()["models"]["gemini-2.5-flash"]
+    row = AuditRow("gemini-2.5-flash", "VERIFIED", "0.30", "0.30", ["rates match"])
     _check_pending_route(row, entry, routes)
     assert row.status == status
     assert words in row.detail[-1]
 
 
 def test_a_routed_from_that_disagrees_with_the_vendors_shutdown_date_is_a_mismatch():
-    entry = copy.deepcopy(load_gemini_prices()["models"]["gemini-2.5-pro"])
+    entry = copy.deepcopy(load_gemini_prices()["models"]["gemini-2.5-flash"])
     entry["routed_from"] = "2026-12-15"
     rows = audit_deprecations(
-        {"models": {"gemini-2.5-pro": entry}},
+        {"models": {"gemini-2.5-flash": entry}},
         {},
         {},
-        {"gemini-2.5-pro": date(2026, 12, 1)},
+        {"gemini-2.5-flash": date(2026, 12, 1)},
         today=_LAST_OWN_DAY,
     )
     assert [r.status for r in rows] == ["MISMATCH"]
