@@ -14,6 +14,7 @@ is skipped silently.
 from __future__ import annotations
 
 import copy
+import html
 from dataclasses import replace
 from datetime import date
 from unittest.mock import patch
@@ -1050,3 +1051,174 @@ def test_main_catches_a_real_mismatch_on_a_markdoc_page(capsys):
     code, out = _run_main_on_markdoc(_PRICES, capsys)
     assert code == 1
     assert "gemini-3.6-flash: grounding: page lists $14/1k (per_search_query)" in out
+
+
+# --- Google's Markdown pages with embedded HTML tables (seen 2026-12-14) ---------------------------
+# Overnight 12-13 -> 12-14 both Google pages switched to a third form: Markdown source, escaped once,
+# whose tables are HTML (`&lt;table&gt;`, header-style `<th>` cells in some body rows) and whose
+# headings carry `{#slug}` anchors. No live <tr>, no Markdoc, so every Gemini row went UNVERIFIED
+# ("slug not found") and the deprecations page "model rows not found": the weekly check and
+# release.yml's preflight-prices failed. The excerpts below are written readable and escaped the
+# way the live pages are (html.escape, quote=False); cell texts, `<th>` rows, backticks, links and the
+# Standard table before Batch follow the live pages read 2026-12-14T04:05Z.
+
+_GOOGLE_EMBEDDED_SOURCE = """## Gemini 2.5 Pro {#gemini-2.5-pro}
+
+*[`gemini-2.5-pro`](/docs/models/gemini-2.5-pro)*
+
+Standard
+
+<table>
+<thead>
+<tr><th>Feature</th><th>Free Tier</th><th>Paid Tier, per 1M tokens in USD</th></tr>
+</thead>
+<tbody>
+<tr>
+<th>
+
+Input price
+
+</th>
+<th>
+
+Free of charge
+
+</th>
+<th>
+
+$1.25, prompts <= 200k tokens
+$2.50, prompts > 200k tokens
+
+</th>
+</tr>
+<tr><td>Output price (including thinking tokens)</td><td>Free of charge</td>
+<td>$10.00, prompts <= 200k tokens
+$15.00, prompts > 200k</td></tr>
+<tr><td>Context caching price</td><td>Not available</td>
+<td>$0.125, prompts <= 200k tokens
+$0.25, prompts > 200k
+$4.50 / 1,000,000 tokens per hour (storage price)</td></tr>
+<tr><td>Used to improve our products</td><td>[Yes](/docs/terms)</td><td>[No](/docs/terms)</td></tr>
+</tbody>
+</table>
+
+Batch
+
+<table>
+<tbody>
+<tr><td>Input price</td><td>Not available</td><td>$0.625, prompts <= 200k tokens</td></tr>
+<tr><td>Output price (including thinking tokens)</td><td>Not available</td><td>$5.00</td></tr>
+</tbody>
+</table>
+
+## Gemini Without Table {#gemini-without-table}
+
+A model whose section has prose only.
+
+## Gemini 3.6 Flash {#gemini-3.6-flash}
+
+Standard
+
+<table>
+<tbody>
+<tr><th>Input price</th><th>Free of charge</th>
+<th>$0.75 through December 31, 2026.
+$1.50 starting January 1, 2027.</th></tr>
+<tr><td>Output price (including thinking tokens)</td><td>Free of charge</td>
+<td>$3.75 through December 31, 2026.
+$7.50 starting January 1, 2027.</td></tr>
+<tr><td>Context caching price</td><td>Free of charge</td>
+<td>$0.075 through December 31, 2026.
+$0.15 starting January 1, 2027.
+$0.50 / 1,000,000 tokens per hour (storage price) through December 31, 2026.
+$1.00 / 1,000,000 tokens per hour (storage price) starting January 1, 2027.</td></tr>
+<tr><td>Grounding with Google Search</td><td>Not available</td>
+<td>5,000 free search requests per month (shared across all Gemini 3 and newer models),
+then $14 per 1,000 requests (subject to a [daily cap](/docs/pricing#pricing-for-tools)).</td></tr>
+</tbody>
+</table>
+"""
+
+_GOOGLE_DEP_EMBEDDED_SOURCE = """### Deprecated models {#gemini-3-deprecated-models}
+
+<table>
+<thead>
+<tr><th>Model</th><th>Release date</th><th>Shutdown date</th><th>Recommended replacement</th></tr>
+</thead>
+<tbody>
+<tr><th>`gemini-3.7-flash`</th><th>August 13, 2026</th><th>N/A</th>
+<th>`gemini-3.6-flash` (`gemini-3.7-flash` is no longer available in Google AI Studio; the endpoint
+is not shutting down and automatically routes API requests to `gemini-3.6-flash`)</th></tr>
+<tr><td>`gemini-2.5-pro`</td><td>June 17, 2025</td><td>No shutdown date announced</td><td></td></tr>
+<tr><td>`gemini-3.1-flash-lite`</td><td>May 7, 2026</td><td>May 7, 2027</td>
+<td>`gemini-3.5-flash-lite`</td></tr>
+</tbody>
+</table>
+"""
+
+
+def _escaped_page(source: str) -> str:
+    return f"<div>{html.escape(source, quote=False)}</div>"
+
+
+_GOOGLE_EMBEDDED = _escaped_page(_GOOGLE_EMBEDDED_SOURCE)
+_GOOGLE_DEP_EMBEDDED = _escaped_page(_GOOGLE_DEP_EMBEDDED_SOURCE)
+
+
+@pytest.mark.parametrize("slug", ["gemini-2.5-pro", "gemini-3.6-flash"])
+def test_google_embedded_html_page_parses_to_the_same_model_as_the_html_page(slug):
+    embedded = parse_google_html(_GOOGLE_EMBEDDED, slug)
+    assert embedded is not None
+    assert replace(embedded, grounding=None) == parse_google_html(_GOOGLE_HTML, slug)
+
+
+def test_google_embedded_html_reads_the_standard_table_not_batch():
+    model = parse_google_html(_GOOGLE_EMBEDDED, "gemini-2.5-pro")
+    assert model is not None
+    assert model.standard == Rate(1.25, 10.0, 0.125)  # NOT Batch's $0.625 / $5.00
+    assert model.long_context == Rate(2.50, 15.0, 0.25)
+
+
+def test_google_embedded_html_grounding_row_keeps_its_allowance():
+    model = parse_google_html(_GOOGLE_EMBEDDED, "gemini-3.6-flash")
+    assert model is not None and model.grounding == ("per_search_query", 14.0, "5,000")
+
+
+def test_google_embedded_html_section_without_a_table_does_not_borrow_the_next_models_table():
+    assert parse_google_html(_GOOGLE_EMBEDDED, "gemini-without-table") is None
+    assert parse_google_html(_GOOGLE_EMBEDDED, "gemini-does-not-exist") is None
+    # the anchor must match the whole slug: "{#gemini-3.6-flash}" is not gemini-3.6
+    assert parse_google_html(_GOOGLE_EMBEDDED, "gemini-3.6") is None
+
+
+def test_google_embedded_html_deprecations_and_routes_match_the_html_page():
+    assert parse_google_deprecations(_GOOGLE_DEP_EMBEDDED) == {
+        "gemini-3.7-flash": None,
+        "gemini-2.5-pro": None,
+        "gemini-3.1-flash-lite": date(2027, 5, 7),
+    }
+    assert parse_google_alias_routes(_GOOGLE_DEP_EMBEDDED) == parse_google_alias_routes(
+        _GOOGLE_DEP_ALIAS_HTML
+    )
+
+
+def test_main_is_green_when_google_serves_embedded_html(capsys):
+    prices = copy.deepcopy(_PRICES)
+    per_query = {"unit": "per_search_query", "usd_per_1k": 14.0, "free_allowance": "5,000/month"}
+    prices["models"]["gemini-3.6-flash"]["grounding"] = {"google_search": per_query}
+    # the excerpt covers 2.5-pro and 3.6-flash only; the entries it does not list stay out of the run
+    for key in ("gemini-2.5-flash-lite", "gemini-no-cache"):
+        prices["models"].pop(key, None)
+    pages = {GOOGLE_HTML_URL: _GOOGLE_EMBEDDED, GOOGLE_DEPRECATIONS_URL: _GOOGLE_DEP_EMBEDDED}
+    with (
+        patch(
+            "scripts.check_price_table_vs_vendor._fetch",
+            side_effect=lambda url: pages.get(url) or _fake_fetch(url),
+        ),
+        patch("scripts.check_price_table_vs_vendor.load_gemini_prices", return_value=prices),
+    ):
+        code = main()
+    captured = capsys.readouterr()
+    out = captured.out + captured.err
+    assert code == 0, out
+    assert "COULD NOT FETCH/PARSE" not in out

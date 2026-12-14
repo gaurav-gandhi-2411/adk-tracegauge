@@ -448,30 +448,79 @@ def _markdoc_pricing_rows(page: str, slug: str) -> dict[str, str] | None:
     return rows
 
 
+def _embedded_html_source(page: str) -> str | None:
+    """The page's Markdown source with its tables written as HTML, unescaped (the third form, seen on
+    both Google pages 2026-12-14): no live ``<tr>``, no Markdoc, but HTML-escaped ``&lt;table&gt;``
+    markup inside Markdown, with ``{#slug}`` heading anchors. None when the page is not in this form."""
+    if "<table" in page:
+        return None  # live HTML tables: the HTML form
+    text = _html_unescape(page)
+    return text if "<table" in text else None
+
+
+def _embedded_rows(html: str) -> list[list[str]]:
+    """Every ``<tr>`` of embedded-HTML source as cell texts, cleaned the way Markdoc cells are (links
+    reduced to their text, backticks dropped), since the cells still hold Markdown."""
+    parser = _HtmlRows()
+    parser.feed(html)
+    return [[_markdoc_cell([cell]) for cell in row] for row in parser.rows]
+
+
+def _embedded_pricing_rows(page: str, slug: str) -> dict[str, str] | None:
+    """{row label: paid-tier cell} of the Standard table in the ``{#slug}`` section of embedded-HTML
+    source. The section ends at the next ``#``/``##`` heading, so a model without a table never borrows
+    the next one; the first table after a line reading ``Standard`` is used (Batch follows it)."""
+    text = _embedded_html_source(page)
+    if text is None:
+        return None
+    idx = text.find(f"{{#{slug}}}")
+    if idx == -1:
+        return None
+    end = re.search(r"^#{1,2} ", text[idx:], flags=re.M)
+    section = text[idx : idx + end.start()] if end else text[idx:]
+    standard = re.search(r"^\s*Standard\s*$", section, flags=re.M)
+    if standard:
+        section = section[standard.end() :]
+    table = re.search(r"<table.*?</table>", section, flags=re.S)
+    if table is None:
+        return None
+    rows: dict[str, str] = {}
+    for cells in _embedded_rows(table.group(0)):
+        if len(cells) >= 3 and cells[0]:
+            rows.setdefault(cells[0], cells[-1])
+    return rows
+
+
 def _page_rows(page: str) -> list[list[str]]:
-    """Every table row of a page as cell texts: HTML ``<tr>`` rows, else Markdoc table rows."""
+    """Every table row of a page as cell texts: HTML ``<tr>`` rows, else Markdoc table rows, else
+    the rows of HTML tables embedded (escaped) in Markdown source."""
     parser = _HtmlRows()
     parser.feed(page)
     if parser.rows:
         return parser.rows
     text = _markdoc_source(page)
-    return [row for table in _markdoc_tables(text) for row in table] if text else []
+    if text:
+        return [row for table in _markdoc_tables(text) for row in table]
+    embedded = _embedded_html_source(page)
+    return _embedded_rows(embedded) if embedded else []
 
 
 def parse_google_html(html: str, slug: str) -> GoogleModel | None:
-    """Parses the Standard-tier pricing table after ``<h2 id="{slug}">`` (HTML page) or after
-    ``{% id="{slug}" %}`` (Markdoc page). None (a parse failure, not a value) if the slug or the
-    Input/Output rows are missing."""
+    """Parses the Standard-tier pricing table after ``<h2 id="{slug}">`` (HTML page), after
+    ``{% id="{slug}" %}`` (Markdoc page) or after ``{#slug}`` (Markdown with embedded HTML tables).
+    None (a parse failure, not a value) if the slug or the Input/Output rows are missing."""
     idx = html.find(f'id="{slug}"')
     if idx != -1:
         parser = _GoogleTable()
         parser.feed(html[idx : idx + 12000])
         page_rows: dict[str, str] = parser.rows
     else:
-        markdoc_rows = _markdoc_pricing_rows(html, slug)
-        if markdoc_rows is None:
+        found = _markdoc_pricing_rows(html, slug)
+        if found is None:
+            found = _embedded_pricing_rows(html, slug)
+        if found is None:
             return None
-        page_rows = markdoc_rows
+        page_rows = found
     cells: dict[str, _Cell] = {}
     for label, text in page_rows.items():
         for want in ("Input price", "Output price", "Context caching price"):
