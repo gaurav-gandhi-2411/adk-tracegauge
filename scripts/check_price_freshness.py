@@ -60,8 +60,9 @@ from adk_tracegauge._pricing import (  # noqa: E402
     load_gemini_prices,
 )
 
-#: Maximum age, in days, of any price entry's ``fetched_on`` for the RELEASE gate and the test
-#: suite (the weekly workflow keeps the looser runtime STALE_THRESHOLD_DAYS=90 default).
+#: Maximum age, in days, of any price entry's ``fetched_on`` for the RELEASE gate (release.yml
+#: preflight-prices). The weekly workflow and, since 2026-12-14 (#193: the re-dating refresh runs at
+#: release time only), the test suite use the looser runtime STALE_THRESHOLD_DAYS=90.
 #: Chosen from measured vendor cadence, 2026-09-20: 20 verifiable entries were audited against the
 #: three vendors' live pages; between the 2026-08-14 fetch and today (37 days) exactly one entry
 #: changed (gpt-5.6-sol, $5/$30 -> $4/$20, first flagged 2026-08-24, i.e. within 10 days). That is

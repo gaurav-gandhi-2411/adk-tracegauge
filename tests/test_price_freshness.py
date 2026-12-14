@@ -2,21 +2,29 @@
 
 The weekly vendor check went red on 2026-08-24 (a real gpt-5.6-sol price cut) and stayed red for
 four scheduled runs without anyone acting: a signal that reported instead of blocking. This test
-is the blocking half for the *date*: it fails the suite -- and therefore every PR and the release
-workflow -- when any price entry's ``fetched_on`` is more than RELEASE_MAX_AGE_DAYS old. A date
-cannot detect a price change (only the vendor audit can); it forces the audit to have been re-run
-and a passing result recorded. To clear a red run: run
+is the blocking half for the *date*: it fails the suite -- and therefore every PR -- when any price
+entry's ``fetched_on`` is more than STALE_THRESHOLD_DAYS (90) old, the age at which the package
+itself warns its users. A date cannot detect a price change (only the vendor audit can); it forces
+the audit to have been re-run and a passing result recorded. To clear a red run: run
 ``python scripts/check_price_table_vs_vendor.py`` and, only if it exits 0, update ``fetched_on``.
-See scripts/check_price_freshness.py for how the 30-day limit was chosen from measured cadence.
+
+Until 2026-12-14 this test used the 30-day release age. Since the re-dating refresh runs only at
+release time (owner decision, adk-tracegauge #193), that would turn every PR's CI red 30 days after
+each release with no price having changed. The 30-day limit is still enforced where it matters, by
+release.yml's preflight-prices (``check_price_freshness.py --max-age-days 30``, unchanged and pinned
+by a test below). See scripts/check_price_freshness.py for how the 30-day limit was chosen.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 from scripts.check_price_freshness import RELEASE_MAX_AGE_DAYS, _check_staleness
 
-from adk_tracegauge._pricing import load_gemini_prices
+from adk_tracegauge._pricing import STALE_THRESHOLD_DAYS, load_gemini_prices
+
+_RELEASE_WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml"
 
 _TODAY = date(2026, 9, 20)
 
@@ -28,22 +36,28 @@ def _entries(**fetched_on: str) -> dict[str, dict[str, object]]:
     }
 
 
-def test_bundled_price_table_was_verified_within_the_release_max_age():
+def test_bundled_price_table_was_verified_within_the_runtime_stale_threshold():
     today = datetime.now(UTC).date()
 
-    stale = _check_staleness(load_gemini_prices()["models"], today, RELEASE_MAX_AGE_DAYS)
+    stale = _check_staleness(load_gemini_prices()["models"], today, STALE_THRESHOLD_DAYS)
 
     assert not stale, (
-        f"price entries not re-verified within {RELEASE_MAX_AGE_DAYS} days as of {today}: "
+        f"price entries not re-verified within {STALE_THRESHOLD_DAYS} days as of {today}: "
         + ", ".join(f"{k} (fetched_on={f}, {age}d old)" for k, f, age, _ in sorted(stale))
         + ". Run scripts/check_price_table_vs_vendor.py; if it exits 0, update fetched_on."
     )
 
 
 def test_release_max_age_is_stricter_than_the_runtime_warning_threshold():
-    from adk_tracegauge._pricing import STALE_THRESHOLD_DAYS
-
     assert RELEASE_MAX_AGE_DAYS < STALE_THRESHOLD_DAYS
+
+
+def test_the_release_preflight_still_enforces_the_30_day_release_age():
+    # The suite now checks only the 90-day runtime threshold; the 30-day release age must stay in
+    # release.yml's preflight-prices. Fails if that step is dropped or its limit changed.
+    workflow = _RELEASE_WORKFLOW.read_text(encoding="utf-8")
+    assert RELEASE_MAX_AGE_DAYS == 30
+    assert "uv run python scripts/check_price_freshness.py --max-age-days 30" in workflow
 
 
 def test_an_entry_exactly_at_the_limit_passes_and_one_day_over_fails():
